@@ -37,7 +37,7 @@ interface AddressTransactions {
 }
 import bitcoinSecondClient from './bitcoin/bitcoin-second-client';
 import { calculateMempoolTxCpfp } from './cpfp';
-import { getRecentFirstSeen } from '../utils/file-read';
+import { getBlockFirstSeenFromLogs } from '../utils/file-read';
 import stratumApi, { StratumJob } from './services/stratum';
 
 // valid 'want' subscriptions
@@ -1087,22 +1087,21 @@ class WebsocketHandler {
           block.extras.expectedFees = totalFees;
           block.extras.expectedWeight = totalWeight;
           block.extras.similarity = similarity;
+
+          if (Common.blocksFirstSeenIndexingEnabled() === true) {
+            // Look for block first seen time in the tail of the core log
+            const firstSeen = getBlockFirstSeenFromLogs(block.id);
+            if (firstSeen) {
+              BlocksRepository.$saveFirstSeenTime(block.id, firstSeen);
+              block.extras.firstSeen = firstSeen;
+            }
+          }
         }
       }
     } else if (block.extras) {
       const mBlocks = mempoolBlocks.getMempoolBlocksWithTransactions();
       if (mBlocks?.length && mBlocks[0].transactions) {
         block.extras.similarity = Common.getSimilarity(mBlocks[0], transactions);
-      }
-    }
-
-    if (config.CORE_RPC.DEBUG_LOG_PATH && block.extras) {
-      const firstSeen = getRecentFirstSeen(block.id);
-      if (firstSeen) {
-        if (config.DATABASE.ENABLED) {
-          BlocksRepository.$saveFirstSeenTime(block.id, firstSeen);
-        }
-        block.extras.firstSeen = firstSeen;
       }
     }
 

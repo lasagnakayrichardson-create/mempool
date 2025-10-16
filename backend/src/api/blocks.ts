@@ -35,6 +35,7 @@ import mempool from './mempool';
 import CpfpRepository from '../repositories/CpfpRepository';
 import { parseDATUMTemplateCreator } from '../utils/bitcoin-script';
 import database from '../database';
+import { getBlockFirstSeenFromLogs, getOldestLogTimestampFromLogs } from '../utils/file-read';
 
 class Blocks {
   private blocks: BlockExtended[] = [];
@@ -47,6 +48,7 @@ class Blocks {
   private newBlockCallbacks: ((block: BlockExtended, txIds: string[], transactions: TransactionExtended[]) => void)[] = [];
   private newAsyncBlockCallbacks: ((block: BlockExtended, txIds: string[], transactions: MempoolTransactionExtended[]) => Promise<void>)[] = [];
   private classifyingBlocks: boolean = false;
+  private oldestCoreLogTimestamp: number | undefined | null = null;
 
   private mainLoopTimeout: number = 120000;
 
@@ -1266,6 +1268,13 @@ class Blocks {
       await blocksRepository.$saveBlockInDatabase(blockExtended);
     }
 
+    if (Common.blocksFirstSeenIndexingEnabled()) {
+      const firstSeen = getBlockFirstSeenFromLogs(block.id, block.timestamp, this.getOldestCoreLogTimestamp());
+      if (firstSeen) {
+        await BlocksRepository.$saveFirstSeenTime(block.id, firstSeen);
+      }
+    }
+
     return blockExtended;
   }
 
@@ -1624,6 +1633,31 @@ class Blocks {
     } catch (e) {
       logger.debug(`Unable to retrieve list of blocks for definition hash ${definitionHash} from db (exception: ${e})`);
       return null;
+    }
+  }
+
+  public getOldestCoreLogTimestamp(): number | undefined {
+    if (this.oldestCoreLogTimestamp !== null) {
+      return this.oldestCoreLogTimestamp;
+    }
+    const debugLogPath = config.CORE_RPC.DEBUG_LOG_PATH;
+    if (!debugLogPath) {
+      this.oldestCoreLogTimestamp = undefined;
+      return undefined;
+    }
+    try {
+      const timestamp = getOldestLogTimestampFromLogs(debugLogPath);
+      this.oldestCoreLogTimestamp = timestamp ?? undefined;
+      if (this.oldestCoreLogTimestamp !== undefined) {
+        logger.debug(`Core debug log entries date back to ${new Date(this.oldestCoreLogTimestamp * 1000).toISOString()}`);
+      } else {
+        logger.err(`Unable to read Core debug log file at ${debugLogPath}`);
+      }
+      return this.oldestCoreLogTimestamp;
+    } catch {
+      this.oldestCoreLogTimestamp = undefined;
+      logger.err(`Unable to read Core debug log file at ${debugLogPath}`);
+      return undefined;
     }
   }
 }

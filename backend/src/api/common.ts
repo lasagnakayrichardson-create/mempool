@@ -840,6 +840,13 @@ export class Common {
     );
   }
 
+  static blocksFirstSeenIndexingEnabled(): boolean {
+    return (
+      Common.indexingEnabled() &&
+      !!config.CORE_RPC.DEBUG_LOG_PATH
+    );
+  }
+
   static setDateMidnight(date: Date): void {
     date.setUTCHours(0);
     date.setUTCMinutes(0);
